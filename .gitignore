@@ -1,0 +1,14 @@
+node_modules
+dist
+.DS_Store
+*.local
+.vite
+coverage
+.pglite
+.next
+AGENTS.md
+tsconfig.tsbuildinfo
+playwright-report
+test-results
+.env
+.env.*
