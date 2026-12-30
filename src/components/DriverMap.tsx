@@ -57,7 +57,8 @@ export function DriverMap({ stops, selectedId, onSelect, onPickCluster }: Driver
     map.zoomControl.setPosition("topleft");
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
-      attribution: "&copy; OpenStreetMap",
+      referrerPolicy: "strict-origin",
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map);
     map.setView([61.5, 23.76], 12);
     const relayout = () => setLayoutToken((token) => token + 1);
@@ -89,8 +90,8 @@ export function DriverMap({ stops, selectedId, onSelect, onPickCluster }: Driver
       const point = map.latLngToContainerPoint([stop.latitude, stop.longitude]);
       return { id: stop.id, x: point.x, y: point.y };
     });
-    // Merge whenever balls overlap enough that a finger could hit the wrong site.
-    const groups = clusterByProximity(projected, BALL, 0.9);
+    // Merge as soon as the balls touch, so two circles never overlap on screen.
+    const groups = clusterByProximity(projected, BALL, 1);
     const byId = new Map(currentStops.map((stop) => [stop.id, stop]));
 
     const upsert = (

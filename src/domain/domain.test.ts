@@ -427,6 +427,27 @@ describe("validation, routing, and storage", () => {
     expect(groups.some((group) => group.length === 1 && group[0] === "demo-c")).toBe(true);
   });
 
+  it("merges driver balls as soon as their circles touch", () => {
+    const touching = clusterByProximity(
+      [
+        { id: "a", x: 0, y: 0 },
+        { id: "b", x: 48, y: 0 },
+      ],
+      48,
+      1,
+    );
+    const apart = clusterByProximity(
+      [
+        { id: "a", x: 0, y: 0 },
+        { id: "b", x: 49, y: 0 },
+      ],
+      48,
+      1,
+    );
+    expect(touching).toEqual([["a", "b"]]);
+    expect(apart).toHaveLength(2);
+  });
+
   it("counts remaining mulch bags from the wished amount and the delivered amount", () => {
     expect(remainingNeed({ bags: 4, delivered: false, deliveredBags: null })).toBe(4);
     expect(remainingNeed({ bags: 4, delivered: true, deliveredBags: 1 })).toBe(3);

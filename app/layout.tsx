@@ -10,7 +10,8 @@ export const metadata = {
   title: "Hoitokohteet — Tampereen Viherrakennus",
   description:
     "Tampereen Viherrakennus Oy:n hoitokohteet kartalla: jäljellä olevat sopimustunnit, käyntien ajankohta ja kuorikesäkkien toimitus.",
-  referrer: "no-referrer" as const,
+  // OSM tiles require a Referer. strict-origin sends only the site origin, not the ?k= token.
+  referrer: "strict-origin" as const,
   icons: { icon: "/logo.svg" },
 };
 
