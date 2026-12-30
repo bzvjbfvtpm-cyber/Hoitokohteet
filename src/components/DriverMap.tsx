@@ -1,71 +1,195 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as L from "leaflet";
+import { clusterByProximity } from "../domain/cluster";
+import { remainingNeed } from "../domain/delivery";
 import type { DeliveryStop } from "../domain/types";
 import { escapeHtml } from "../map/pins";
+
+const BALL = 48;
 
 type DriverMapProps = {
   stops: DeliveryStop[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onPickCluster: (ids: string[]) => void;
 };
 
-export function DriverMap({ stops, selectedId, onSelect }: DriverMapProps) {
+function ballHtml(options: {
+  testId: string;
+  siteId?: string;
+  siteIds?: string[];
+  label: string;
+  remaining: number;
+  selected: boolean;
+}): string {
+  const tone = options.remaining >= 1 ? "is-needed" : "is-done";
+  const selected = options.selected ? " is-selected" : "";
+  const site = options.siteId ? ` data-site-id="${escapeHtml(options.siteId)}"` : "";
+  const ids = options.siteIds ? ` data-site-ids="${escapeHtml(options.siteIds.join(","))}"` : "";
+  return `<div class="driver-ball ${tone}${selected}" data-testid="${options.testId}"${site}${ids}>${escapeHtml(options.label)}</div>`;
+}
+
+export function DriverMap({ stops, selectedId, onSelect, onPickCluster }: DriverMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
+  const stopsRef = useRef(stops);
+  const selectedRef = useRef(selectedId);
   const onSelectRef = useRef(onSelect);
+  const onPickClusterRef = useRef(onPickCluster);
+  const fittedKey = useRef("");
+  const [layoutToken, setLayoutToken] = useState(0);
+  stopsRef.current = stops;
+  selectedRef.current = selectedId;
   onSelectRef.current = onSelect;
+  onPickClusterRef.current = onPickCluster;
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = L.map(containerRef.current, { zoomControl: true, attributionControl: true });
+    const element = containerRef.current;
+    if (!element || mapRef.current) return;
+    const map = L.map(element, {
+      zoomControl: true,
+      attributionControl: true,
+      tapTolerance: 20,
+    });
+    map.zoomControl.setPosition("topleft");
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: "&copy; OpenStreetMap",
     }).addTo(map);
     map.setView([61.5, 23.76], 12);
+    const relayout = () => setLayoutToken((token) => token + 1);
+    map.on("zoomend", relayout);
+    map.on("moveend", relayout);
     mapRef.current = map;
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize();
+      relayout();
+    });
+    observer.observe(element);
+    requestAnimationFrame(() => map.invalidateSize());
     return () => {
+      observer.disconnect();
       map.remove();
       mapRef.current = null;
+      markersRef.current.clear();
+      fittedKey.current = "";
     };
   }, []);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    map.invalidateSize();
+    const currentStops = stopsRef.current;
     const seen = new Set<string>();
-    for (const stop of stops) {
-      seen.add(stop.id);
-      const selected = stop.id === selectedId;
-      const html = `<div class="pin pin-bags${selected ? " is-selected" : ""}" data-testid="driver-marker" data-site-id="${escapeHtml(stop.id)}" style="--size:42px;--fill:${stop.delivered ? "#1b5e20" : "#c62828"};--ring:${stop.delivered ? "#146c2e" : "#c62828"};--ink:#ffffff;--halo:#14210e;--num:0.32">
-        <div class="pin-ring"><div class="pin-fill"><span class="pin-num">${escapeHtml(String(stop.bags))}</span><span class="pin-unit">kpl</span></div></div>
-      </div>`;
-      const icon = L.divIcon({ className: "hoito-pin", html, iconSize: [42, 42], iconAnchor: [21, 21] });
-      const existing = markersRef.current.get(stop.id);
-      if (existing) {
-        existing.setLatLng([stop.latitude, stop.longitude]);
-        existing.setIcon(icon);
-      } else {
-        const marker = L.marker([stop.latitude, stop.longitude], { icon, title: stop.name });
-        marker.on("click", () => onSelectRef.current(stop.id));
+    const projected = currentStops.map((stop) => {
+      const point = map.latLngToContainerPoint([stop.latitude, stop.longitude]);
+      return { id: stop.id, x: point.x, y: point.y };
+    });
+    // Merge whenever balls overlap enough that a finger could hit the wrong site.
+    const groups = clusterByProximity(projected, BALL, 0.9);
+    const byId = new Map(currentStops.map((stop) => [stop.id, stop]));
+
+    const upsert = (
+      markerId: string,
+      latitude: number,
+      longitude: number,
+      html: string,
+      title: string,
+      selected: boolean,
+      onClick: () => void,
+    ) => {
+      seen.add(markerId);
+      const icon = L.divIcon({
+        className: "driver-ball-icon",
+        html,
+        iconSize: [BALL, BALL],
+        iconAnchor: [BALL / 2, BALL / 2],
+      });
+      let marker = markersRef.current.get(markerId);
+      if (!marker) {
+        marker = L.marker([latitude, longitude], {
+          icon,
+          keyboard: true,
+          title,
+          bubblingMouseEvents: false,
+        });
         marker.addTo(map);
-        markersRef.current.set(stop.id, marker);
+        markersRef.current.set(markerId, marker);
+      } else {
+        marker.setLatLng([latitude, longitude]);
+        marker.setIcon(icon);
       }
+      marker.off("click");
+      marker.on("click", (event) => {
+        L.DomEvent.stopPropagation(event);
+        if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
+        onClick();
+      });
+      marker.setZIndexOffset(selected ? 800 : 0);
+    };
+
+    for (const group of groups) {
+      const members = group.map((id) => byId.get(id)).filter((stop): stop is DeliveryStop => Boolean(stop));
+      if (members.length === 0) continue;
+      if (members.length === 1) {
+        const stop = members[0]!;
+        const remaining = remainingNeed(stop);
+        upsert(
+          stop.id,
+          stop.latitude,
+          stop.longitude,
+          ballHtml({
+            testId: "driver-marker",
+            siteId: stop.id,
+            label: String(remaining),
+            remaining,
+            selected: stop.id === selectedRef.current,
+          }),
+          stop.name,
+          stop.id === selectedRef.current,
+          () => onSelectRef.current(stop.id),
+        );
+        continue;
+      }
+      const remaining = members.reduce((sum, stop) => sum + remainingNeed(stop), 0);
+      const latitude = members.reduce((sum, stop) => sum + stop.latitude, 0) / members.length;
+      const longitude = members.reduce((sum, stop) => sum + stop.longitude, 0) / members.length;
+      const ids = members.map((stop) => stop.id);
+      upsert(
+        `cluster:${ids.join(",")}`,
+        latitude,
+        longitude,
+        ballHtml({
+          testId: "driver-cluster",
+          siteIds: ids,
+          label: String(remaining),
+          remaining,
+          selected: ids.includes(selectedRef.current ?? ""),
+        }),
+        `${members.length} kohdetta`,
+        ids.includes(selectedRef.current ?? ""),
+        () => onPickClusterRef.current(ids),
+      );
     }
+
     for (const [id, marker] of markersRef.current) {
       if (!seen.has(id)) {
         marker.remove();
         markersRef.current.delete(id);
       }
     }
-    if (stops.length > 0) {
-      const bounds = L.latLngBounds(stops.map((stop) => [stop.latitude, stop.longitude] as [number, number]));
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14, animate: false });
-    }
-  }, [stops, selectedId]);
 
-  return <div className="driver-map" ref={containerRef} />;
+    const fitKey = currentStops.map((stop) => stop.id).join(",");
+    if (currentStops.length > 0 && fittedKey.current !== fitKey) {
+      const bounds = L.latLngBounds(currentStops.map((stop) => [stop.latitude, stop.longitude] as [number, number]));
+      map.fitBounds(bounds, { padding: [48, 48], maxZoom: 14, animate: false });
+      fittedKey.current = fitKey;
+    }
+  }, [stops, selectedId, layoutToken]);
+
+  return <div className="driver-map" ref={containerRef} data-testid="driver-map" />;
 }

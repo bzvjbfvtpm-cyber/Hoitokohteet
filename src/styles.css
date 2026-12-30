@@ -595,11 +595,34 @@ fieldset { border: 0; margin: 0; padding: 0; }
   background: #fff;
 }
 .visit-total { text-align: center; margin: 12px 0 0; font-size: 22px; font-weight: 800; color: var(--green-dark); }
-.driver-shell { height: 100%; height: 100dvh; display: flex; flex-direction: column; min-height: 0; }
+.driver-shell { position: relative; height: 100%; height: 100dvh; display: flex; flex-direction: column; min-height: 0; }
 .driver-top { padding: 12px; }
 .driver-days { display: flex; gap: 8px; padding: 0 12px 8px; }
 .driver-days button { flex: 1; min-height: 44px; }
-.driver-map { flex: 1; min-height: 0; }
+.driver-map { flex: 1; min-height: 240px; position: relative; z-index: 1; }
+.driver-map .leaflet-control-zoom a {
+  width: 48px;
+  height: 48px;
+  line-height: 48px;
+  font-size: 28px;
+}
+.driver-ball-icon { background: transparent !important; border: none !important; }
+.driver-ball {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 20px;
+  line-height: 1;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 8px rgba(20, 33, 14, 0.35);
+}
+.driver-ball.is-needed { background: #c62828; }
+.driver-ball.is-done { background: #1b5e20; }
+.driver-ball.is-selected { outline: 3px solid #14210e; outline-offset: 2px; }
 .driver-stop {
   position: absolute;
   left: 10px;
@@ -610,8 +633,34 @@ fieldset { border: 0; margin: 0; padding: 0; }
   border-radius: 18px;
   padding: 14px;
   box-shadow: var(--shadow);
-  z-index: 20;
+  z-index: 1200;
 }
+.driver-cluster-list { display: grid; gap: 8px; margin-top: 8px; }
+.driver-cluster-choice {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  border: 3px solid var(--green);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--green-dark);
+  font-weight: 800;
+  font-size: 16px;
+  padding: 8px 12px;
+}
+.driver-cluster-choice strong {
+  min-width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+.driver-cluster-choice strong.is-needed { background: #c62828; }
+.driver-cluster-choice strong.is-done { background: #1b5e20; }
 .driver-stop { max-height: 72dvh; overflow: auto; }
 .driver-close { position: absolute; top: 10px; right: 10px; }
 .driver-stop h2 { margin: 0 0 6px; font-size: 22px; }

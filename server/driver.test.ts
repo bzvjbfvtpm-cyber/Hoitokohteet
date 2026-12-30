@@ -82,13 +82,15 @@ describe("driver delivery view", () => {
     expect(text).not.toMatch(/Demo Tekijä|contractHours|entries/);
   });
 
-  it("lists only sites with bags and records delivered quantity and date", async () => {
+  it("lists every site and records delivered quantity and date", async () => {
     const listed = await api("/api/driver/stops", {}, driverToken);
     expect(listed.status).toBe(200);
     const body = await json<{ stops: { id: string; bags: number; wishDate: string }[] }>(listed);
-    expect(body.stops.map((stop) => stop.id)).toEqual(["demo-piha-1"]);
-    expect(body.stops[0]?.bags).toBe(3);
-    expect(body.stops[0]?.wishDate).toBe("");
+    expect(body.stops.map((stop) => stop.id).sort()).toEqual(["demo-piha-1", "demo-piha-2"]);
+    const withBags = body.stops.find((stop) => stop.id === "demo-piha-1");
+    expect(withBags?.bags).toBe(3);
+    expect(withBags?.wishDate).toBe("");
+    expect(body.stops.find((stop) => stop.id === "demo-piha-2")?.bags).toBe(0);
 
     const employeeWish = await api(
       "/api/sites",
@@ -103,10 +105,11 @@ describe("driver delivery view", () => {
       driverToken,
     );
     expect(delivered.status).toBe(200);
-    const after = await json<{ stops: { delivered: boolean; deliveredBags: number | null; deliveredDate: string }[] }>(delivered);
-    expect(after.stops[0]?.delivered).toBe(true);
-    expect(after.stops[0]?.deliveredBags).toBe(3);
-    expect(after.stops[0]?.deliveredDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const after = await json<{ stops: { id: string; delivered: boolean; deliveredBags: number | null; deliveredDate: string }[] }>(delivered);
+    const deliveredStop = after.stops.find((stop) => stop.id === "demo-piha-1");
+    expect(deliveredStop?.delivered).toBe(true);
+    expect(deliveredStop?.deliveredBags).toBe(3);
+    expect(deliveredStop?.deliveredDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
     const workerState = await api("/api/state", {}, employeeToken);
     const sites = await json<{ sites: { id: string; mulchDelivered: boolean; mulchDeliveredBags: number | null }[] }>(workerState);
@@ -120,8 +123,8 @@ describe("driver delivery view", () => {
       driverToken,
     );
     expect(undo.status).toBe(200);
-    const undone = await json<{ stops: { delivered: boolean }[] }>(undo);
-    expect(undone.stops[0]?.delivered).toBe(false);
+    const undone = await json<{ stops: { id: string; delivered: boolean }[] }>(undo);
+    expect(undone.stops.find((stop) => stop.id === "demo-piha-1")?.delivered).toBe(false);
   });
 
   it("stores an unloading photo in the database for token holders only", async () => {

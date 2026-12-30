@@ -139,7 +139,6 @@ export async function renewDriverLink(): Promise<string> {
 export async function listDriverStops(): Promise<DeliveryStop[]> {
   const state = await loadState();
   return state.sites
-    .filter((site) => site.mulchBags > 0)
     .map((site) => ({
       id: site.id,
       name: site.name,

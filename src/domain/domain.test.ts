@@ -7,6 +7,7 @@ import {
   urgencyColor,
   visitBand,
 } from "./color";
+import { remainingNeed } from "./delivery";
 import {
   addDays,
   circleHours,
@@ -424,5 +425,12 @@ describe("validation, routing, and storage", () => {
     const nearby = groups.find((group) => group.includes("demo-a"));
     expect(nearby).toEqual(["demo-a", "demo-b"]);
     expect(groups.some((group) => group.length === 1 && group[0] === "demo-c")).toBe(true);
+  });
+
+  it("counts remaining mulch bags from the wished amount and the delivered amount", () => {
+    expect(remainingNeed({ bags: 4, delivered: false, deliveredBags: null })).toBe(4);
+    expect(remainingNeed({ bags: 4, delivered: true, deliveredBags: 1 })).toBe(3);
+    expect(remainingNeed({ bags: 4, delivered: true, deliveredBags: 4 })).toBe(0);
+    expect(remainingNeed({ bags: 0, delivered: false, deliveredBags: null })).toBe(0);
   });
 });
