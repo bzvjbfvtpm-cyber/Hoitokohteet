@@ -30,7 +30,7 @@ export function Legend() {
           Toimittamatta
         </span>
       </div>
-      <p className="legend-note">Käsin-merkki tarkoittaa liukusäätimellä valittua väriä.</p>
+      <p className="legend-note">!-merkki tarkoittaa liukusäätimellä valittua väriä.</p>
     </aside>
   );
 }

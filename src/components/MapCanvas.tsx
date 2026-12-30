@@ -91,7 +91,7 @@ export function MapCanvas({
       zoomSnap: 0,
       attributionControl: true,
     });
-    map.zoomControl.setPosition("topright");
+    map.zoomControl.setPosition("topleft");
     map.setView([61.4978, 23.76], 12);
 
     L.tileLayer(OSM, {
@@ -190,7 +190,7 @@ export function MapCanvas({
       });
       let marker = markersRef.current.get(markerId);
       if (!marker) {
-        marker = L.marker([latitude, longitude], { icon, keyboard: true, title });
+        marker = L.marker([latitude, longitude], { icon, keyboard: true, title, autoPanOnFocus: false });
         marker.on("click", (event) => {
           L.DomEvent.stopPropagation(event);
           if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
@@ -200,7 +200,7 @@ export function MapCanvas({
         marker.addTo(map);
         markersRef.current.set(markerId, marker);
       } else {
-        marker.setIcon(icon);
+        if (marker.getElement()?.innerHTML !== html) marker.setIcon(icon);
         marker.setLatLng([latitude, longitude]);
         marker.options.title = title;
         marker.getElement()?.setAttribute("title", title);

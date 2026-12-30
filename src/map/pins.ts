@@ -67,7 +67,9 @@ export function renderPin(pin: PinModel): string {
   const due = pin.due
     ? `<span class="pin-due${pin.dueLate ? " is-late" : ""}">${escapeHtml(pin.due)}</span>`
     : "";
-  const badge = pin.manual ? `<span class="pin-badge">käsin</span>` : "";
+  const badge = pin.manual
+    ? `<span class="pin-badge" title="Väri säädetty käsin" aria-label="Väri säädetty käsin">!</span>`
+    : "";
   return `<div class="${classes}"${testId} style="--size:${pin.size}px;--fill:${escapeHtml(pin.fill)};--ring:${escapeHtml(pin.ring)};--ink:${escapeHtml(pin.ink)};--halo:${halo};--num:${numberSize}">
     <div class="pin-ring" style="background:${escapeHtml(ringBackground)}"><div class="pin-fill"><span class="pin-num">${escapeHtml(pin.number)}</span><span class="pin-unit">${escapeHtml(pin.unit)}</span></div>${badge}</div>
     ${due}

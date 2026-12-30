@@ -117,12 +117,14 @@ export function DriverMap({ stops, selectedId, onSelect, onPickCluster }: Driver
           keyboard: true,
           title,
           bubblingMouseEvents: false,
+          // A tap focuses the marker. The default focus pan fires moveend at the map edge and cancels the click.
+          autoPanOnFocus: false,
         });
         marker.addTo(map);
         markersRef.current.set(markerId, marker);
       } else {
         marker.setLatLng([latitude, longitude]);
-        marker.setIcon(icon);
+        if (marker.getElement()?.innerHTML !== html) marker.setIcon(icon);
       }
       marker.off("click");
       marker.on("click", (event) => {

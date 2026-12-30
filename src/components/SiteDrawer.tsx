@@ -98,7 +98,7 @@ export function SiteDrawer({
           <div className="stat">
             <span className="stat-kicker">Viimeisin käynti</span>
             <strong>{formatDaysAgo(days)}</strong>
-            <span>{look.manual ? "väri valittu käsin" : look.band === "red" ? "kaipaa huomiota" : "automaattinen väri"}</span>
+            <span title={look.manual ? "Väri säädetty käsin" : undefined}>{look.manual ? "väri valittu !" : look.band === "red" ? "kaipaa huomiota" : "automaattinen väri"}</span>
           </div>
         </div>
 

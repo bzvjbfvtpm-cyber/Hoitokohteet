@@ -358,7 +358,9 @@ describe("validation, routing, and storage", () => {
     expect(html).not.toContain("<12,5>");
     expect(html).toContain('data-site-id="demo-piha-1"');
     expect(html).toContain("background:#146c2e");
-    expect(html).toContain("käsin");
+    expect(html).toContain("pin-badge");
+    expect(html).toContain(">!<");
+    expect(html).toContain('aria-label="Väri säädetty käsin"');
     expect(escapeHtml(`"&"`)).toBe("&quot;&amp;&quot;");
   });
 

@@ -300,7 +300,7 @@ export function App() {
   function askReset() {
     setConfirm({
       title: "Palauta kohteet?",
-      body: "Kirjaukset, käsin valitut värit, säkkitoimitukset ja kohteiden muokkaukset poistuvat yhteisestä näkymästä.",
+      body: "Kirjaukset, ! valitut värit, säkkitoimitukset ja kohteiden muokkaukset poistuvat yhteisestä näkymästä.",
       confirmLabel: "Palauta kohteet",
       danger: true,
       onConfirm: () => {

@@ -53,13 +53,17 @@ export function ColorSlider({ manual, autoPosition, days, ring, onChange, onRese
           <h3 id="color-heading">Ympyrän väri</h3>
           <p>Säädä, jos kohde kaipaa käyntiä tai voi odottaa. Tämä ei kirjaa tunteja.</p>
         </div>
-        <div className="swatch" style={{ background: fill, boxShadow: `inset 0 0 0 3px #fff, 0 0 0 7px ${ring}` }} aria-hidden="true">
-          {manual !== null && <span>käsin</span>}
+        <div className="swatch" style={{ background: fill, boxShadow: `inset 0 0 0 3px #fff, 0 0 0 7px ${ring}` }}>
+          {manual !== null && (
+            <span title="Väri säädetty käsin" aria-label="Väri säädetty käsin">
+              !
+            </span>
+          )}
         </div>
       </div>
       {manual !== null ? (
         <p className="override-flag">
-          Käsin valittu väri käytössä. Automaattinen olisi {formatDaysAgo(days).toLowerCase()}, {bandLabel(days)}.
+          ! valittu väri käytössä. Automaattinen olisi {formatDaysAgo(days).toLowerCase()}, {bandLabel(days)}.
         </p>
       ) : (
         <p className="auto-flag">
