@@ -1,18 +1,19 @@
 import { useState } from "react";
+import { resizeImageToJpeg } from "../domain/photo";
+import { UnloadPhoto } from "./UnloadPhoto";
+import type { UnloadCircle } from "../domain/types";
 import { ColorSlider } from "./ColorSlider";
 import { Drawer } from "./Drawer";
+import { DateField } from "./DateField";
 import { TimeEntryForm, type TimeEntryDraft } from "./TimeEntryForm";
 import { spectrumPosition } from "../domain/color";
 import {
   formatDaysAgo,
-  formatDuePhrase,
-  formatEasoftHours,
-  formatEuro,
   formatFullDate,
   formatHoursDecimal,
   formatHoursShort,
 } from "../domain/format";
-import { daysSinceLastVisit, entriesForSite, remainingHours, siteAppearance } from "../domain/metrics";
+import { daysSinceLastVisit, entriesForSite, lastVisitDate, remainingHours, siteAppearance, usedHours } from "../domain/metrics";
 import type { Site, TimeEntry } from "../domain/types";
 import type { SessionWorker } from "../data/api";
 import { cx } from "../cx";
@@ -32,7 +33,10 @@ type SiteDrawerProps = {
   onCancelEdit: () => void;
   onColor: (value: number) => void;
   onResetColor: () => void;
-  onToggleMulch: (delivered: boolean) => void;
+  onMulchBags: (bags: number) => void;
+  onMulchDueDate: (date: string) => void;
+  onSavePhoto: (imageBase64: string, circle: UnloadCircle | null) => void;
+  onRemovePhoto: () => void;
   onEdit: () => void;
 };
 
@@ -51,23 +55,23 @@ export function SiteDrawer({
   onCancelEdit,
   onColor,
   onResetColor,
-  onToggleMulch,
+  onMulchBags,
+  onMulchDueDate,
+  onSavePhoto,
+  onRemovePhoto,
   onEdit,
 }: SiteDrawerProps) {
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [draftCircle, setDraftCircle] = useState<UnloadCircle | null>(site.unloadCircle);
+  const [pendingPhoto, setPendingPhoto] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const ownOnly = worker !== null;
   const siteEntries = entriesForSite(entries, site.id);
   const remaining = remainingHours(site, entries);
   const look = siteAppearance(site, entries, now);
   const days = daysSinceLastVisit(site, entries, now);
-  const billedDiffers =
-    site.billedHours2026 !== null &&
-    site.loggedHours2026 !== null &&
-    Math.abs(site.billedHours2026 - site.loggedHours2026) > 0.001;
-  const yearTotalHigher =
-    site.billedOctDecAlv0 !== null &&
-    site.billed2026TotalAlv0 !== null &&
-    site.billed2026TotalAlv0 - site.billedOctDecAlv0 > 0.001;
+  const doneHours = usedHours(entries, site.id);
+  const visitDate = lastVisitDate(site, entries);
 
   return (
     <div className="drawer-slot">
@@ -78,24 +82,10 @@ export function SiteDrawer({
           {site.name}
         </h2>
         <p className="site-address">{site.address}</p>
-        {site.billedHours2026 !== null || site.billedOctDecAlv0 !== null || site.lastLoggedDate ? (
-          <section className="easoft-meta" data-testid="easoft-meta">
-            {site.billedHours2026 !== null ? (
-              <p>Kauden 2026 laskutetut tunnit (Easoft): {formatEasoftHours(site.billedHours2026)}</p>
-            ) : null}
-            {billedDiffers && site.loggedHours2026 !== null ? (
-              <p>Kirjatut tunnit 2026: {formatEasoftHours(site.loggedHours2026)}</p>
-            ) : null}
-            {site.billedOctDecAlv0 !== null ? (
-              <p>Laskutettu loka–joulu 2026 (alv 0 %): {formatEuro(site.billedOctDecAlv0)}</p>
-            ) : null}
-            {yearTotalHigher && site.billed2026TotalAlv0 !== null ? (
-              <p>Laskutettu koko vuosi 2026 (alv 0 %): {formatEuro(site.billed2026TotalAlv0)}</p>
-            ) : null}
-            {site.lastLoggedDate ? <p>Viimeisin kirjaus (Easoft): {site.lastLoggedDate}</p> : null}
-            {site.geocodeNote ? <p className="geocode-note">{site.geocodeNote}</p> : null}
-          </section>
-        ) : null}
+        <section className="easoft-meta" data-testid="site-hours-meta">
+          <p>Tehdyt tunnit: {formatHoursShort(doneHours)}</p>
+          <p>Viimeisin käynti: {visitDate ? formatFullDate(visitDate) : "Ei käyntejä"}</p>
+        </section>
 
         <div className="stat-grid">
           <div className="stat">
@@ -112,23 +102,118 @@ export function SiteDrawer({
           </div>
         </div>
 
-        <section className="mulch-row">
-          <div>
-            <span className="lbl">Kuorikesäkit</span>
-            <strong>
-              {site.mulchBags > 0 ? `${site.mulchBags} kpl · ` : ""}
-              {site.mulchDelivered ? "toimitettu" : "toimittamatta"}
-            </strong>
-            {site.mulchDueDate ? <span>{formatDuePhrase(site.mulchDueDate, now)}</span> : null}
+        <section className="mulch-card" data-testid="mulch-section">
+          <span className="lbl">Kuorikesäkit</span>
+          <div className="bag-stepper">
+            <button
+              type="button"
+              className="btn-step"
+              aria-label="Vähennä säkkejä"
+              onClick={() => onMulchBags(Math.max(0, site.mulchBags - 1))}
+            >
+              −
+            </button>
+            <div>
+              <strong data-testid="mulch-bags">{site.mulchBags} kpl</strong>
+              <span>toivottu määrä</span>
+            </div>
+            <button
+              type="button"
+              className="btn-step"
+              aria-label="Lisää säkkejä"
+              onClick={() => onMulchBags(site.mulchBags + 1)}
+            >
+              +
+            </button>
           </div>
-          <button
-            type="button"
-            className={site.mulchDelivered ? "btn-undo" : "btn-deliver"}
-            data-testid="mulch-toggle"
-            onClick={() => onToggleMulch(!site.mulchDelivered)}
-          >
-            {site.mulchDelivered ? "Peru toimitus" : "Merkitse toimitetuksi"}
-          </button>
+          <label className="lbl" htmlFor="mulch-wish-date">
+            Toivottu toimitusajankohta
+          </label>
+          <DateField id="mulch-wish-date" value={site.mulchDueDate} onChange={onMulchDueDate} />
+          {site.mulchDueDate ? (
+            <button type="button" className="link-quiet" onClick={() => onMulchDueDate("")}>
+              Tyhjennä toive
+            </button>
+          ) : (
+            <p className="field-hint">Ei toivetta</p>
+          )}
+          <p className="mulch-status" data-testid="mulch-status">
+            {site.mulchDelivered
+              ? `Toimitettu ${site.mulchDeliveredBags ?? site.mulchBags} kpl${
+                  site.mulchDeliveredDate ? ` ${formatFullDate(site.mulchDeliveredDate)}` : ""
+                }`
+              : "Toimittamatta"}
+          </p>
+          <label className="btn-ghost photo-upload">
+            Lataa purkupaikan kuva
+            <input
+              data-testid="unload-photo-input"
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                void resizeImageToJpeg(file)
+                  .then((image) => {
+                    setPendingPhoto(image);
+                    setDraftCircle(null);
+                    setPhotoError(null);
+                  })
+                  .catch((reason: unknown) => {
+                    setPhotoError(reason instanceof Error ? reason.message : "Kuvan lataus epäonnistui.");
+                  });
+              }}
+            />
+          </label>
+          {photoError ? <p className="confirm is-error">{photoError}</p> : null}
+          {pendingPhoto ? (
+            <>
+              <p className="field-hint">Napauta tai vedä kuvaan ympyrä purkupaikan ympärille.</p>
+              <UnloadPhoto
+                siteId={site.id}
+                src={`data:image/jpeg;base64,${pendingPhoto}`}
+                circle={draftCircle}
+                editable
+                onCircleChange={setDraftCircle}
+              />
+            </>
+          ) : site.unloadPhoto ? (
+            <UnloadPhoto siteId={site.id} circle={site.unloadCircle} editable onCircleChange={setDraftCircle} />
+          ) : (
+            <p className="field-hint">Purkupaikan kuvaa ei ole vielä.</p>
+          )}
+          {pendingPhoto ? (
+            <button
+              type="button"
+              className="btn-save"
+              data-testid="save-unload-photo"
+              onClick={() => {
+                onSavePhoto(pendingPhoto, draftCircle);
+                setPendingPhoto(null);
+              }}
+            >
+              Tallenna purkupaikka
+            </button>
+          ) : site.unloadPhoto ? (
+            <button type="button" className="btn-ghost" onClick={() => onSavePhoto("", draftCircle)}>
+              Tallenna ympyrä
+            </button>
+          ) : null}
+          {site.unloadPhoto || pendingPhoto ? (
+            <button
+              type="button"
+              className="link-quiet"
+              onClick={() => {
+                setPendingPhoto(null);
+                setDraftCircle(null);
+                if (site.unloadPhoto) onRemovePhoto();
+              }}
+            >
+              Poista purkupaikan kuva
+            </button>
+          ) : null}
         </section>
 
         <ColorSlider
@@ -165,6 +250,7 @@ export function SiteDrawer({
                   </div>
                   <p>
                     {entry.workerName} · {entry.workType}
+                    {entry.arrivalTime && entry.departureTime ? ` · ${entry.arrivalTime}–${entry.departureTime}` : ""}
                     {entry.lunch ? " · lounas 30 min" : ""}
                   </p>
                   <p className="entry-desc">{entry.description}</p>

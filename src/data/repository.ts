@@ -34,6 +34,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function normalizeCircle(value: unknown): { x: number; y: number; r: number } | null {
+  if (!isRecord(value)) return null;
+  const x = value.x;
+  const y = value.y;
+  const r = value.r;
+  if (typeof x !== "number" || typeof y !== "number" || typeof r !== "number") return null;
+  if (![x, y, r].every((item) => Number.isFinite(item))) return null;
+  return {
+    x: Math.min(1, Math.max(0, x)),
+    y: Math.min(1, Math.max(0, y)),
+    r: Math.min(1, Math.max(0.02, r)),
+  };
+}
+
 function normalizeSite(value: unknown): Site | null {
   if (!isRecord(value)) return null;
   const id = value.id;
@@ -76,7 +90,17 @@ function normalizeSite(value: unknown): Site | null {
     mulchBags: typeof bags === "number" && Number.isFinite(bags) ? Math.max(0, Math.round(bags)) : 0,
     mulchDueDate,
     mulchDelivered: value.mulchDelivered === true,
+    mulchDeliveredBags:
+      typeof value.mulchDeliveredBags === "number" && Number.isFinite(value.mulchDeliveredBags)
+        ? Math.max(0, Math.round(value.mulchDeliveredBags))
+        : null,
+    mulchDeliveredDate:
+      typeof value.mulchDeliveredDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.mulchDeliveredDate)
+        ? value.mulchDeliveredDate
+        : "",
     mulchNotes: typeof value.mulchNotes === "string" ? value.mulchNotes : "",
+    unloadPhoto: value.unloadPhoto === true,
+    unloadCircle: normalizeCircle(value.unloadCircle),
     orderNumber: typeof value.orderNumber === "string" ? value.orderNumber : "",
     billedHours2026: optionalNumber(value.billedHours2026),
     loggedHours2026: optionalNumber(value.loggedHours2026),
@@ -105,6 +129,9 @@ function normalizeEntry(value: unknown): TimeEntry | null {
   if (typeof date !== "string" || typeof workType !== "string") return null;
   if (typeof hours !== "number" || !Number.isFinite(hours) || hours <= 0) return null;
   if (typeof description !== "string" || typeof createdAt !== "string") return null;
+  const arrivalTime = typeof value.arrivalTime === "string" && /^\d{2}:\d{2}$/.test(value.arrivalTime) ? value.arrivalTime : undefined;
+  const departureTime =
+    typeof value.departureTime === "string" && /^\d{2}:\d{2}$/.test(value.departureTime) ? value.departureTime : undefined;
   return {
     id,
     siteId,
@@ -116,6 +143,8 @@ function normalizeEntry(value: unknown): TimeEntry | null {
     lunch: value.lunch === true,
     description,
     createdAt,
+    arrivalTime,
+    departureTime,
   };
 }
 

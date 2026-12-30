@@ -1,5 +1,5 @@
 import { currentWorkerToken } from "../domain/routing";
-import type { AppState, Site, TimeEntry } from "../domain/types";
+import type { AppState, DeliveryStop, Site, TimeEntry } from "../domain/types";
 
 const STORAGE_KEY = "tvr-hoitokohteet-v4";
 
@@ -14,8 +14,15 @@ export type AdminEmployee = SessionWorker & {
 };
 
 export type Session =
-  | { role: "admin"; employees: AdminEmployee[]; adminLinkReady: boolean; issuedAdminToken: string | null }
-  | { role: "employee"; worker: SessionWorker };
+  | {
+      role: "admin";
+      employees: AdminEmployee[];
+      adminLinkReady: boolean;
+      issuedAdminToken: string | null;
+      driverLinkReady: boolean;
+    }
+  | { role: "employee"; worker: SessionWorker }
+  | { role: "driver"; label: string };
 
 function linkHeaders(): HeadersInit {
   const token = currentWorkerToken();
@@ -62,11 +69,18 @@ export async function saveEntry(input: {
   hours: number;
   lunch: boolean;
   description: string;
+  arrivalTime?: string;
+  departureTime?: string;
 }): Promise<AppState> {
   return request<AppState>("/api/entries", { method: "POST", body: JSON.stringify(input) });
 }
 
-export async function patchEntry(entry: Pick<TimeEntry, "id" | "date" | "workType" | "hours" | "lunch" | "description">): Promise<AppState> {
+export async function patchEntry(
+  entry: Pick<TimeEntry, "id" | "date" | "workType" | "hours" | "lunch" | "description"> & {
+    arrivalTime?: string;
+    departureTime?: string;
+  },
+): Promise<AppState> {
   return request<AppState>("/api/entries", { method: "PATCH", body: JSON.stringify(entry) });
 }
 
@@ -76,6 +90,21 @@ export async function removeEntry(entryId: string): Promise<AppState> {
 
 export async function patchSite(site: Partial<Site> & { id: string }): Promise<AppState> {
   return request<AppState>("/api/sites", { method: "PATCH", body: JSON.stringify(site) });
+}
+
+export async function saveUnloadPhoto(
+  siteId: string,
+  imageBase64: string,
+  circle: { x: number; y: number; r: number } | null,
+): Promise<AppState> {
+  return request<AppState>("/api/photo", {
+    method: "PUT",
+    body: JSON.stringify({ siteId, imageBase64, circle }),
+  });
+}
+
+export async function removeUnloadPhoto(siteId: string): Promise<AppState> {
+  return request<AppState>(`/api/photo?siteId=${encodeURIComponent(siteId)}`, { method: "DELETE" });
 }
 
 export async function createSite(site: Site): Promise<AppState> {
@@ -128,6 +157,28 @@ export async function changeAccess(
 export async function renewAdminLink(): Promise<string> {
   const result = await request<{ issuedAdminToken: string }>("/api/admin/owner-link", { method: "POST" });
   return result.issuedAdminToken;
+}
+
+export async function renewDriverLink(): Promise<string> {
+  const result = await request<{ issuedDriverToken: string }>("/api/admin/driver-link", { method: "POST" });
+  return result.issuedDriverToken;
+}
+
+export async function loadDriverStops(): Promise<DeliveryStop[]> {
+  const result = await request<{ stops: DeliveryStop[] }>("/api/driver/stops");
+  return result.stops;
+}
+
+export async function setDriverStopDelivered(
+  stopId: string,
+  delivered: boolean,
+  deliveredBags?: number,
+): Promise<DeliveryStop[]> {
+  const result = await request<{ stops: DeliveryStop[] }>("/api/driver/stops", {
+    method: "PATCH",
+    body: JSON.stringify({ id: stopId, delivered, deliveredBags }),
+  });
+  return result.stops;
 }
 
 export function personalLink(token: string): string {

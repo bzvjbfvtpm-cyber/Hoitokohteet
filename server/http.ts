@@ -13,20 +13,27 @@ import {
   bootstrapStore,
   deleteEntry,
   deleteSite,
+  driverFromLink,
+  driverLinkReady,
   ensureAdminLink,
   ensureStore,
   getEntry,
+  deleteSitePhoto,
   getSite,
+  getSitePhoto,
   grantAccess,
   importState,
   linkGuessBlocked,
+  listDriverStops,
   listEmployees,
   loadState,
   recordLinkFailure,
   renewAdminLink,
+  renewDriverLink,
   resetSeason,
   revokeAccess,
   saveSite,
+  saveSitePhoto,
   secretsMatch,
   updateEntry,
   workerFromLink,
@@ -37,6 +44,7 @@ import {
 type Actor =
   | { role: "admin" }
   | { role: "employee"; id: string; name: string; firstName: string }
+  | { role: "driver" }
   | { role: "denied"; status: number; error: string };
 
 export async function handleApi(request: Request): Promise<Response> {
@@ -107,7 +115,11 @@ async function handleScopedApi(
           employees: await listEmployees(),
           adminLinkReady: issuedAdminToken !== null || (await adminLinkReady()),
           issuedAdminToken,
+          driverLinkReady: await driverLinkReady(),
         });
+      }
+      if (actor.role === "driver") {
+        return json({ role: "driver", label: "Kuoriketoimittaja" });
       }
       return json({
         role: "employee",
@@ -116,6 +128,63 @@ async function handleScopedApi(
     }
 
     if (actor.role === "denied") return json({ error: actor.error }, actor.status);
+
+    if (path === "/api/driver/stops" && request.method === "GET") {
+      if (actor.role !== "driver" && actor.role !== "admin") return json({ error: "Ei käyttöoikeutta." }, 403);
+      return json({ stops: await listDriverStops() });
+    }
+
+    if (path === "/api/driver/stops" && request.method === "PATCH") {
+      if (actor.role !== "driver" && actor.role !== "admin") return json({ error: "Ei käyttöoikeutta." }, 403);
+      const body = await readJson(request);
+      const site = await getSite(text(body.id));
+      if (!site) return json({ error: "Kohdetta ei löytynyt." }, 404);
+      const delivered = body.delivered === true;
+      const bags = Number(body.deliveredBags);
+      await saveSite({
+        ...site,
+        mulchDelivered: delivered,
+        mulchDeliveredBags: delivered ? (Number.isFinite(bags) ? Math.max(0, Math.round(bags)) : site.mulchBags) : null,
+        mulchDeliveredDate: delivered ? todayIso() : "",
+      });
+      return json({ stops: await listDriverStops() });
+    }
+
+    if (path === "/api/photo" && request.method === "GET") {
+      const photo = await getSitePhoto(url.searchParams.get("siteId") ?? "");
+      if (!photo) return json({ error: "Kuvaa ei löytynyt." }, 404);
+      return new Response(new Uint8Array(photo.image), {
+        status: 200,
+        headers: { "content-type": "image/jpeg", "cache-control": "no-store" },
+      });
+    }
+
+    if (actor.role === "driver") return json({ error: "Ei käyttöoikeutta." }, 403);
+
+    if (path === "/api/photo" && request.method === "PUT") {
+      const body = await readJson(request);
+      const siteId = text(body.siteId);
+      if (!(await getSite(siteId))) return json({ error: "Kohdetta ei löytynyt." }, 404);
+      const raw = text(body.imageBase64).replace(/^data:image\/jpeg;base64,/, "");
+      const circle = circleFromBody(body.circle);
+      if (!raw) {
+        const existingPhoto = await getSitePhoto(siteId);
+        if (!existingPhoto) return json({ error: "Kuva puuttuu." }, 400);
+        await saveSitePhoto(siteId, existingPhoto.image, circle);
+        return json(await loadState());
+      }
+      const image = Buffer.from(raw, "base64");
+      if (image.length < 32 || image.length > 2_500_000) return json({ error: "Kuva on liian suuri." }, 400);
+      await saveSitePhoto(siteId, image, circle);
+      return json(await loadState());
+    }
+
+    if (path === "/api/photo" && request.method === "DELETE") {
+      const siteId = url.searchParams.get("siteId") ?? "";
+      if (!(await getSite(siteId))) return json({ error: "Kohdetta ei löytynyt." }, 404);
+      await deleteSitePhoto(siteId);
+      return json(await loadState());
+    }
 
     if (path === "/api/state" && request.method === "GET") {
       return json(await loadState());
@@ -148,6 +217,8 @@ async function handleScopedApi(
         lunch: body.lunch === true,
         description: draft.description.trim(),
         createdAt: new Date().toISOString(),
+        arrivalTime: clock(body.arrivalTime),
+        departureTime: clock(body.departureTime),
       };
       await addEntry(entry);
       return json(await loadState());
@@ -176,6 +247,8 @@ async function handleScopedApi(
         hours: draft.hours,
         lunch: body.lunch === undefined ? existing.lunch : body.lunch === true,
         description: draft.description.trim(),
+        arrivalTime: clock(body.arrivalTime) ?? existing.arrivalTime,
+        departureTime: clock(body.departureTime) ?? existing.departureTime,
       });
       return json(await loadState());
     }
@@ -197,7 +270,22 @@ async function handleScopedApi(
       if (!site) return json({ error: "Kohdetta ei löytynyt." }, 404);
       if (actor.role === "employee") {
         const next = { ...site };
-        if (typeof body.mulchDelivered === "boolean") next.mulchDelivered = body.mulchDelivered;
+        if (typeof body.mulchDelivered === "boolean") {
+          next.mulchDelivered = body.mulchDelivered;
+          if (body.mulchDelivered) {
+            const bags = Number(body.mulchDeliveredBags);
+            next.mulchDeliveredBags = Number.isFinite(bags) ? Math.max(0, Math.round(bags)) : site.mulchBags;
+            next.mulchDeliveredDate =
+              typeof body.mulchDeliveredDate === "string" && body.mulchDeliveredDate ? body.mulchDeliveredDate : todayIso();
+          } else {
+            next.mulchDeliveredBags = null;
+            next.mulchDeliveredDate = "";
+          }
+        }
+        if (typeof body.mulchBags === "number" && Number.isFinite(body.mulchBags)) {
+          next.mulchBags = Math.max(0, Math.round(body.mulchBags));
+        }
+        if (typeof body.mulchDueDate === "string") next.mulchDueDate = body.mulchDueDate;
         if (body.manualColor === null) next.manualColor = null;
         else if (typeof body.manualColor === "number" && body.manualColor >= 0 && body.manualColor <= 1) {
           next.manualColor = body.manualColor;
@@ -267,6 +355,11 @@ async function handleScopedApi(
       return json({ issuedAdminToken, adminLinkReady: true });
     }
 
+    if (path === "/api/admin/driver-link" && request.method === "POST") {
+      const issuedDriverToken = await renewDriverLink();
+      return json({ issuedDriverToken, driverLinkReady: true });
+    }
+
     if (path === "/api/admin/access" && request.method === "POST") {
       const body = await readJson(request);
       const employeeId = text(body.employeeId);
@@ -302,6 +395,7 @@ async function resolveActor(
       return { role: "denied", status: 429, error: "Liian monta yritystä. Odota hetki." };
     }
     if (await adminFromLink(token)) return { role: "admin" };
+    if (await driverFromLink(token)) return { role: "driver" };
     const worker = await workerFromLink(token);
     if (worker) return { role: "employee", id: worker.id, name: worker.name, firstName: worker.first_name };
     await recordLinkFailure(ip);
@@ -347,11 +441,24 @@ function siteFromBody(body: Record<string, unknown>, existing: Site | null): Sit
     latitude: numberOr(body.latitude, existing?.latitude ?? Number.NaN),
     longitude: numberOr(body.longitude, existing?.longitude ?? Number.NaN),
     contractHours: numberOr(body.contractHours, existing?.contractHours ?? 0),
-    manualColor: existing?.manualColor ?? null,
+    manualColor:
+      body.manualColor === null
+        ? null
+        : typeof body.manualColor === "number" && body.manualColor >= 0 && body.manualColor <= 1
+          ? body.manualColor
+          : (existing?.manualColor ?? null),
     mulchBags: Number.isFinite(bags) ? Math.max(0, Math.round(bags)) : (existing?.mulchBags ?? 0),
-    mulchDueDate: text(body.mulchDueDate) || existing?.mulchDueDate || "",
+    mulchDueDate: typeof body.mulchDueDate === "string" ? body.mulchDueDate : (existing?.mulchDueDate ?? ""),
     mulchDelivered: typeof body.mulchDelivered === "boolean" ? body.mulchDelivered : (existing?.mulchDelivered ?? false),
+    mulchDeliveredBags:
+      typeof body.mulchDeliveredBags === "number"
+        ? Math.max(0, Math.round(body.mulchDeliveredBags))
+        : (existing?.mulchDeliveredBags ?? null),
+    mulchDeliveredDate:
+      typeof body.mulchDeliveredDate === "string" ? body.mulchDeliveredDate : (existing?.mulchDeliveredDate ?? ""),
     mulchNotes: typeof body.mulchNotes === "string" ? body.mulchNotes : (existing?.mulchNotes ?? ""),
+    unloadPhoto: existing?.unloadPhoto === true,
+    unloadCircle: existing?.unloadCircle ?? null,
     orderNumber: existing?.orderNumber ?? "",
     billedHours2026: existing?.billedHours2026 ?? null,
     loggedHours2026: existing?.loggedHours2026 ?? null,
@@ -369,6 +476,29 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+function clock(value: unknown): string | undefined {
+  return typeof value === "string" && /^\d{2}:\d{2}$/.test(value) ? value : undefined;
+}
+
+function circleFromBody(value: unknown): { x: number; y: number; r: number } | null {
+  if (typeof value !== "object" || value === null) return null;
+  const circle = value as { x?: unknown; y?: unknown; r?: unknown };
+  if (typeof circle.x !== "number" || typeof circle.y !== "number" || typeof circle.r !== "number") return null;
+  if (![circle.x, circle.y, circle.r].every((item) => Number.isFinite(item))) return null;
+  return {
+    x: Math.min(1, Math.max(0, circle.x)),
+    y: Math.min(1, Math.max(0, circle.y)),
+    r: Math.min(1, Math.max(0.02, circle.r)),
+  };
+}
+
+function todayIso(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 function numberOr(value: unknown, fallback: number): number {

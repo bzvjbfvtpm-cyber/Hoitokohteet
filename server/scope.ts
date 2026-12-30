@@ -13,7 +13,16 @@ export function currentScope(): DataScope {
 }
 
 export function table(
-  name: "app_meta" | "employees" | "access_links" | "sites" | "entries" | "admin_link" | "link_attempts",
+  name:
+    | "app_meta"
+    | "employees"
+    | "access_links"
+    | "sites"
+    | "entries"
+    | "admin_link"
+    | "link_attempts"
+    | "driver_link"
+    | "site_photos",
 ): string {
   return currentScope() === "preview" ? `preview_${name}` : name;
 }

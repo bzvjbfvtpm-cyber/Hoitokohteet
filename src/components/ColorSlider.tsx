@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { bandLabel, spectrumColor, spectrumGradientCss } from "../domain/color";
 import { formatDaysAgo } from "../domain/format";
 
@@ -11,8 +12,39 @@ type ColorSliderProps = {
 };
 
 export function ColorSlider({ manual, autoPosition, days, ring, onChange, onReset }: ColorSliderProps) {
-  const position = manual ?? autoPosition;
+  const committed = manual ?? autoPosition;
+  const [draft, setDraft] = useState(committed);
+  const dragging = useRef(false);
+  const saveTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!dragging.current) setDraft(committed);
+  }, [committed]);
+
+  useEffect(() => () => {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+  }, []);
+
+  const position = draft;
   const fill = spectrumColor(position);
+
+  function commit(raw: string) {
+    dragging.current = false;
+    const next = Number(raw) / 100;
+    setDraft(next);
+    onChange(next);
+  }
+
+  function preview(raw: string) {
+    dragging.current = true;
+    const next = Number(raw) / 100;
+    setDraft(next);
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      dragging.current = false;
+      onChange(next);
+    }, 200);
+  }
 
   return (
     <section className="color-card" aria-labelledby="color-heading">
@@ -45,7 +77,19 @@ export function ColorSlider({ manual, autoPosition, days, ring, onChange, onRese
         aria-valuetext={manual !== null ? "Käsin valittu väri" : "Automaattinen väri"}
         aria-label="Ympyrän väri. Vasemmalla punainen, kaipaa käyntiä. Oikealla vihreä, kunnossa."
         style={{ background: spectrumGradientCss("recovery"), ["--thumb" as string]: fill }}
-        onChange={(event) => onChange(Number(event.target.value) / 100)}
+        onPointerDown={() => {
+          dragging.current = true;
+        }}
+        onChange={(event) => preview(event.target.value)}
+        onInput={(event) => preview(event.currentTarget.value)}
+        onPointerUp={(event) => commit(event.currentTarget.value)}
+        onPointerCancel={(event) => commit(event.currentTarget.value)}
+        onMouseUp={(event) => commit(event.currentTarget.value)}
+        onTouchEnd={(event) => commit(event.currentTarget.value)}
+        onKeyUp={(event) => commit(event.currentTarget.value)}
+        onBlur={(event) => {
+          if (dragging.current) commit(event.currentTarget.value);
+        }}
       />
       <div className="slider-labels">
         <span>Kaipaa käyntiä</span>

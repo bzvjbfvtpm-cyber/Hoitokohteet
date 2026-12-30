@@ -32,11 +32,17 @@ export function entriesForSite(entries: TimeEntry[], siteId: string): TimeEntry[
 
 export function usedHours(entries: TimeEntry[], siteId: string): number {
   const total = entries.reduce((sum, entry) => (entry.siteId === siteId ? sum + entry.hours : sum), 0);
-  return Math.round(total * 10) / 10;
+  return Math.round(total * 100) / 100;
 }
 
 export function remainingHours(site: Site, entries: TimeEntry[]): number {
-  return Math.round((site.contractHours - usedHours(entries, site.id)) * 10) / 10;
+  return Math.round((site.contractHours - usedHours(entries, site.id)) * 100) / 100;
+}
+
+export function lastVisitDate(site: Site, entries: TimeEntry[]): string {
+  const latest = lastEntry(entries, site.id);
+  if (latest?.date) return latest.date;
+  return site.lastLoggedDate;
 }
 
 export function lastEntry(entries: TimeEntry[], siteId: string): TimeEntry | null {

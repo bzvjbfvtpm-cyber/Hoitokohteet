@@ -3,8 +3,8 @@ export function round1(value: number): number {
 }
 
 export function clampHours(value: number): number {
-  const stepped = Math.round(value * 2) / 2;
-  return Math.min(16, Math.max(0.5, stepped));
+  const stepped = Math.round(value * 4) / 4;
+  return Math.min(16, Math.max(0.25, stepped));
 }
 
 export function isoDate(date: Date): string {
@@ -81,8 +81,10 @@ export function formatEuro(value: number): string {
 
 export function formatHoursNumber(hours: number): string {
   const negative = hours < 0;
-  const abs = Math.abs(round1(hours));
-  const text = Number.isInteger(abs) ? String(abs) : abs.toFixed(1).replace(".", ",");
+  const abs = Math.abs(Math.round(hours * 100) / 100);
+  const text = Number.isInteger(abs)
+    ? String(abs)
+    : abs.toFixed(2).replace(/0$/, "").replace(".", ",");
   return negative ? `−${text}` : text;
 }
 

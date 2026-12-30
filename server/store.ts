@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createSeasonState } from "../src/domain/seed";
-import type { AppState, Site, TimeEntry } from "../src/domain/types";
+import type { AppState, DeliveryStop, Site, TimeEntry, UnloadCircle } from "../src/domain/types";
 import { sql } from "./db";
 import { currentScope, table } from "./scope";
 
@@ -114,6 +114,50 @@ export async function renewAdminLink(): Promise<string> {
   return token;
 }
 
+export async function driverFromLink(token: string): Promise<boolean> {
+  const rows = await sql<{ token_hash: string }>(`select token_hash from ${table("driver_link")} where id = 1 and token_hash = $1`, [
+    hashToken(token),
+  ]);
+  return rows.length > 0;
+}
+
+export async function driverLinkReady(): Promise<boolean> {
+  const rows = await sql<{ id: number }>(`select id from ${table("driver_link")} where id = 1`);
+  return rows.length > 0;
+}
+
+export async function renewDriverLink(): Promise<string> {
+  const token = newToken();
+  await sql(
+    `insert into ${table("driver_link")} (id, token_hash, updated_at) values (1, $1, now())
+     on conflict (id) do update set token_hash = excluded.token_hash, updated_at = now()`,
+    [hashToken(token)],
+  );
+  return token;
+}
+
+export async function listDriverStops(): Promise<DeliveryStop[]> {
+  const state = await loadState();
+  return state.sites
+    .filter((site) => site.mulchBags > 0)
+    .map((site) => ({
+      id: site.id,
+      name: site.name,
+      address: site.address,
+      bags: site.mulchBags,
+      wishDate: site.mulchDueDate,
+      latitude: site.latitude,
+      longitude: site.longitude,
+      delivered: site.mulchDelivered,
+      deliveredBags: site.mulchDeliveredBags,
+      deliveredDate: site.mulchDeliveredDate,
+      notes: site.mulchNotes,
+      unloadPhoto: site.unloadPhoto === true,
+      unloadCircle: site.unloadCircle ?? null,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "fi"));
+}
+
 export async function linkGuessBlocked(ip: string): Promise<boolean> {
   const rows = await sql<{ failures: number; window_start: string | Date }>(
     `select failures, window_start from ${table("link_attempts")} where ip_hash = $1`,
@@ -221,12 +265,55 @@ export async function revokeAccess(employeeId: string): Promise<void> {
 export async function loadState(): Promise<AppState> {
   const sites = await sql<{ data: Site | string }>(`select data from ${table("sites")}`);
   const entries = await sql<{ data: TimeEntry | string }>(`select data from ${table("entries")}`);
+  const photos = await sql<{ site_id: string; circle: UnloadCircle | string | null }>(
+    `select site_id, circle from ${table("site_photos")}`,
+  );
+  const photoBySite = new Map(photos.map((row) => [row.site_id, row]));
   return {
     version: 4,
-    sites: sites.map((row) => parseJson<Site>(row.data)),
+    sites: sites.map((row) => {
+      const site = parseJson<Site>(row.data);
+      const photo = photoBySite.get(site.id);
+      return {
+        ...site,
+        mulchDeliveredBags: site.mulchDeliveredBags ?? null,
+        mulchDeliveredDate: site.mulchDeliveredDate ?? "",
+        unloadPhoto: Boolean(photo),
+        unloadCircle: photo?.circle ? parseJson<UnloadCircle>(photo.circle) : null,
+      };
+    }),
     entries: entries.map((row) => parseJson<TimeEntry>(row.data)),
     preferredWorkerId: null,
   };
+}
+
+export async function getSitePhoto(siteId: string): Promise<{ image: Buffer; circle: UnloadCircle | null } | null> {
+  const rows = await sql<{ image: Buffer | Uint8Array; circle: UnloadCircle | string | null }>(
+    `select image, circle from ${table("site_photos")} where site_id = $1`,
+    [siteId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    image: Buffer.isBuffer(row.image) ? row.image : Buffer.from(row.image),
+    circle: row.circle ? parseJson<UnloadCircle>(row.circle) : null,
+  };
+}
+
+export async function saveSitePhoto(siteId: string, image: Buffer, circle: UnloadCircle | null): Promise<void> {
+  await sql(
+    `insert into ${table("site_photos")} (site_id, image, circle, updated_at) values ($1, $2, $3::jsonb, now())
+     on conflict (site_id) do update set image = excluded.image, circle = excluded.circle, updated_at = now()`,
+    [siteId, image, circle ? JSON.stringify(circle) : null],
+  );
+  const site = await getSite(siteId);
+  if (site) await saveSite({ ...site, unloadPhoto: true, unloadCircle: circle });
+}
+
+export async function deleteSitePhoto(siteId: string): Promise<void> {
+  await sql(`delete from ${table("site_photos")} where site_id = $1`, [siteId]);
+  const site = await getSite(siteId);
+  if (site) await saveSite({ ...site, unloadPhoto: false, unloadCircle: null });
 }
 
 export async function addEntry(entry: TimeEntry): Promise<void> {
@@ -367,7 +454,11 @@ export function siteFromBootstrap(input: BootstrapSiteInput): Site {
     mulchBags: typeof input.mulchBags === "number" ? Math.max(0, Math.round(input.mulchBags)) : 0,
     mulchDueDate: typeof input.mulchDueDate === "string" ? input.mulchDueDate : "",
     mulchDelivered: input.mulchDelivered === true,
+    mulchDeliveredBags: typeof input.mulchDeliveredBags === "number" ? Math.max(0, Math.round(input.mulchDeliveredBags)) : null,
+    mulchDeliveredDate: typeof input.mulchDeliveredDate === "string" ? input.mulchDeliveredDate : "",
     mulchNotes: typeof input.mulchNotes === "string" ? input.mulchNotes : "",
+    unloadPhoto: false,
+    unloadCircle: null,
     orderNumber: typeof input.orderNumber === "string" ? input.orderNumber : "",
     billedHours2026: typeof input.billedHours2026 === "number" ? input.billedHours2026 : null,
     loggedHours2026: typeof input.loggedHours2026 === "number" ? input.loggedHours2026 : null,

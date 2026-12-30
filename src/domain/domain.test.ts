@@ -32,6 +32,7 @@ import type { Site } from "./types";
 import { validateSiteDraft, validateTimeEntry } from "./validation";
 import { sha256Hex } from "./sha256";
 import { workerById, workerFromToken } from "./workers";
+import { defaultVisitTimes, hoursBetween } from "./visit-time";
 import { createLocalStorageRepository, sanitizeState, STORAGE_KEY, type KeyValueStorage } from "../data/repository";
 import { clusterByProximity, clusterHours, reddestPosition, ringDividerDeg, ringGradient, ringSegments } from "./cluster";
 import { escapeHtml, renderPin } from "../map/pins";
@@ -51,7 +52,11 @@ function demoSite(overrides: Partial<Site> = {}): Site {
     mulchBags: 0,
     mulchDueDate: "",
     mulchDelivered: false,
+    mulchDeliveredBags: null,
+    mulchDeliveredDate: "",
     mulchNotes: "",
+    unloadPhoto: false,
+    unloadCircle: null,
     orderNumber: "",
     billedHours2026: null,
     loggedHours2026: null,
@@ -152,6 +157,7 @@ describe("formatting", () => {
     expect(formatHoursShort(-2)).toBe("−2 h");
     expect(formatHoursWords(8)).toBe("8 h");
     expect(formatHoursWords(2.5)).toBe("2 h 30 min");
+    expect(formatHoursWords(2.25)).toBe("2 h 15 min");
     expect(formatHoursWords(0.5)).toBe("30 min");
     expect(formatHoursDecimal(2.5)).toBe("2,50 h");
     expect(formatShortDate("2027-05-15")).toBe("15.5.");
@@ -160,8 +166,8 @@ describe("formatting", () => {
     expect(formatDaysAgo(1)).toBe("Eilen");
     expect(formatDaysAgo(6)).toBe("6 pv sitten");
     expect(formatDaysAgo(null)).toBe("Ei käyntejä");
-    expect(clampHours(0.2)).toBe(0.5);
-    expect(clampHours(2.24)).toBe(2);
+    expect(clampHours(0.2)).toBe(0.25);
+    expect(clampHours(2.24)).toBe(2.25);
     expect(clampHours(20)).toBe(16);
   });
 
@@ -184,6 +190,16 @@ describe("formatting", () => {
     expect(nextAnnual(NOW, 5, 15)).toBe("2027-05-15");
     expect(directionsUrl(61.5, 23.76)).toContain("61.500000%2C23.760000");
     expect(directionsUrl(61.5, 23.76)).toContain("google.com/maps/dir/");
+  });
+});
+
+describe("visit times", () => {
+  it("counts quarter-hour visits and keeps departure on or after arrival", () => {
+    expect(hoursBetween("08:00", "10:15")).toBe(2.25);
+    expect(hoursBetween("10:15", "08:00")).toBeNull();
+    const defaults = defaultVisitTimes(new Date(2026, 11, 18, 14, 7, 0));
+    expect(defaults.departure).toBe("14:00");
+    expect(defaults.arrival).toBe("12:00");
   });
 });
 

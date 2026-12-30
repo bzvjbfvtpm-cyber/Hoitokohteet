@@ -11,8 +11,8 @@ export type WorkType = (typeof WORK_TYPES)[number];
 
 export const QUICK_HOURS = [1, 2, 3, 4, 6, 8] as const;
 
-export const HOUR_STEP = 0.5;
-export const HOUR_MIN = 0.5;
+export const HOUR_STEP = 0.25;
+export const HOUR_MIN = 0.25;
 export const HOUR_MAX = 16;
 
 export type Site = {
@@ -30,10 +30,16 @@ export type Site = {
    */
   manualColor: number | null;
   mulchBags: number;
-  /** YYYY-MM-DD, or empty when Easoft has no due date. */
+  /** YYYY-MM-DD wished delivery date, or empty when none is set. */
   mulchDueDate: string;
   mulchDelivered: boolean;
+  /** Bags actually delivered, or null when not delivered. */
+  mulchDeliveredBags: number | null;
+  /** YYYY-MM-DD of the delivery, or empty when not delivered. */
+  mulchDeliveredDate: string;
   mulchNotes: string;
+  unloadPhoto: boolean;
+  unloadCircle: UnloadCircle | null;
   /** Easoft order number, empty for a site added in the app. */
   orderNumber: string;
   billedHours2026: number | null;
@@ -58,6 +64,32 @@ export type TimeEntry = {
   description: string;
   /** When the entry was logged. Drives the circle color. */
   createdAt: string;
+  /** HH:MM arrival, optional on older entries. */
+  arrivalTime?: string;
+  /** HH:MM departure, optional on older entries. */
+  departureTime?: string;
+};
+
+export type UnloadCircle = {
+  x: number;
+  y: number;
+  r: number;
+};
+
+export type DeliveryStop = {
+  id: string;
+  name: string;
+  address: string;
+  notes: string;
+  bags: number;
+  wishDate: string;
+  latitude: number;
+  longitude: number;
+  delivered: boolean;
+  deliveredBags: number | null;
+  deliveredDate: string;
+  unloadPhoto: boolean;
+  unloadCircle: UnloadCircle | null;
 };
 
 /** Document stored locally today and shaped so a future API can store the same JSON. */

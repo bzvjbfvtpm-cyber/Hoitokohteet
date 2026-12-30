@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { cx } from "../cx";
-import { clampHours, formatFullDate, formatHoursDecimal, formatHoursShort, formatHoursWords, isoDate } from "../domain/format";
+import { formatFullDate, formatHoursShort, formatHoursWords, isoDate } from "../domain/format";
 import { DateField } from "./DateField";
-import { QUICK_HOURS, WORK_TYPES, type TimeEntry } from "../domain/types";
+import { WORK_TYPES, type TimeEntry } from "../domain/types";
 import { validateTimeEntry } from "../domain/validation";
+import { defaultVisitTimes, hoursBetween, roundClock, timesFromHours } from "../domain/visit-time";
 import type { SessionWorker } from "../data/api";
 
 export type TimeEntryDraft = {
@@ -13,6 +14,8 @@ export type TimeEntryDraft = {
   hours: number;
   lunch: boolean;
   description: string;
+  arrivalTime: string;
+  departureTime: string;
 };
 
 type TimeEntryFormProps = {
@@ -25,6 +28,14 @@ type TimeEntryFormProps = {
   onCancelEdit: () => void;
 };
 
+function initialTimes(editing: TimeEntry | null): { arrival: string; departure: string } {
+  if (editing?.arrivalTime && editing.departureTime) {
+    return { arrival: editing.arrivalTime, departure: editing.departureTime };
+  }
+  if (editing) return timesFromHours(editing.hours);
+  return defaultVisitTimes();
+}
+
 export function TimeEntryForm({
   worker,
   adminWorkers,
@@ -35,16 +46,19 @@ export function TimeEntryForm({
   onCancelEdit,
 }: TimeEntryFormProps) {
   const locked = worker !== null;
+  const startTimes = initialTimes(editing);
   const [selectedWorker, setSelectedWorker] = useState(worker?.id ?? editing?.workerId ?? "");
   const [date, setDate] = useState(() => editing?.date ?? isoDate(new Date()));
   const [workType, setWorkType] = useState(editing?.workType ?? "");
-  const [hours, setHours] = useState(editing?.hours ?? 2);
+  const [arrival, setArrival] = useState(startTimes.arrival);
+  const [departure, setDeparture] = useState(startTimes.departure);
   const [lunch, setLunch] = useState(editing?.lunch ?? false);
   const [description, setDescription] = useState(editing?.description ?? "");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [invalidDescription, setInvalidDescription] = useState(false);
   const noticeTimer = useRef<number | null>(null);
+  const hours = hoursBetween(arrival, departure) ?? 0;
 
   useEffect(() => () => {
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
@@ -52,25 +66,53 @@ export function TimeEntryForm({
 
   useEffect(() => {
     if (!editing) return;
+    const times = initialTimes(editing);
     setSelectedWorker(editing.workerId);
     setDate(editing.date);
     setWorkType(editing.workType);
-    setHours(editing.hours);
+    setArrival(times.arrival);
+    setDeparture(times.departure);
     setLunch(editing.lunch);
     setDescription(editing.description);
   }, [editing]);
 
-  const nextRemaining = Math.round((remaining - hours + (editing?.hours ?? 0)) * 10) / 10;
+  const nextRemaining = Math.round((remaining - hours + (editing?.hours ?? 0)) * 100) / 100;
   const chosen = locked ? worker : adminWorkers.find((person) => person.id === selectedWorker) ?? null;
+
+  function updateArrival(value: string) {
+    const next = roundClock(value) ?? value;
+    setArrival(next);
+    const start = next;
+    if (hoursBetween(start, departure) === null) {
+      setDeparture(start);
+    }
+    if (error) setError(null);
+  }
+
+  function updateDeparture(value: string) {
+    const next = roundClock(value) ?? value;
+    if (hoursBetween(arrival, next) === null) {
+      setDeparture(arrival);
+      setError("Lähtöaika ei voi olla ennen saapumisaikaa.");
+      return;
+    }
+    setDeparture(next);
+    if (error) setError(null);
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const workerId = worker ? worker.id : selectedWorker;
+    const duration = hoursBetween(arrival, departure);
+    if (duration === null || duration <= 0) {
+      setError("Lähtöaika ei voi olla ennen saapumisaikaa.");
+      return;
+    }
     const message = validateTimeEntry({
       workerId: workerId || null,
       workType,
       date,
-      hours,
+      hours: duration,
       description,
     });
     if (message) {
@@ -82,11 +124,23 @@ export function TimeEntryForm({
       if (!description.trim()) document.getElementById("kuvaus")?.focus();
       return;
     }
-    onSubmit({ workerId, date, workType, hours, lunch, description: description.trim() });
+    onSubmit({
+      workerId,
+      date,
+      workType,
+      hours: duration,
+      lunch,
+      description: description.trim(),
+      arrivalTime: arrival,
+      departureTime: departure,
+    });
     if (!editing) {
       setNotice(
-        `Tallennettu: ${formatFullDate(date)}, ${siteName}, ${workType}, ${formatHoursWords(hours)}${lunch ? ", lounastauko 30 min" : ""}. Jäljellä ${formatHoursShort(nextRemaining)}.`,
+        `Tallennettu: ${formatFullDate(date)}, ${siteName}, ${workType}, ${formatHoursWords(duration)}${lunch ? ", lounastauko 30 min" : ""}. Jäljellä ${formatHoursShort(nextRemaining)}.`,
       );
+      const times = defaultVisitTimes();
+      setArrival(times.arrival);
+      setDeparture(times.departure);
       setWorkType("");
       setLunch(false);
       setDescription("");
@@ -154,43 +208,35 @@ export function TimeEntryForm({
         </div>
       </fieldset>
 
-      <fieldset className="block">
-        <legend>Tunnit</legend>
-        <div className="choice-grid hours-grid">
-          {QUICK_HOURS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              className="choice"
-              aria-pressed={hours === value}
-              onClick={() => setHours(value)}
-            >
-              {value}
-            </button>
-          ))}
+      <fieldset className="block" id="ajat">
+        <legend>Työaika</legend>
+        <div className="time-pair">
+          <label className="lbl" htmlFor="saapuminen">
+            Saapumisaika
+            <input
+              id="saapuminen"
+              data-testid="arrival-time"
+              type="time"
+              step={900}
+              value={arrival}
+              onChange={(event) => updateArrival(event.target.value)}
+            />
+          </label>
+          <label className="lbl" htmlFor="lahto">
+            Lähtöaika
+            <input
+              id="lahto"
+              data-testid="departure-time"
+              type="time"
+              step={900}
+              value={departure}
+              onChange={(event) => updateDeparture(event.target.value)}
+            />
+          </label>
         </div>
-        <div className="stepper">
-          <button
-            type="button"
-            className="btn-step"
-            aria-label="Vähennä 30 minuuttia"
-            onClick={() => setHours((current) => clampHours(current - 0.5))}
-          >
-            −
-          </button>
-          <div className="hours-display" aria-live="polite">
-            {formatHoursWords(hours)}
-          </div>
-          <button
-            type="button"
-            className="btn-step"
-            aria-label="Lisää 30 minuuttia"
-            onClick={() => setHours((current) => clampHours(current + 0.5))}
-          >
-            +
-          </button>
-        </div>
-        <p className="hours-alt">{formatHoursDecimal(hours)}</p>
+        <p className="visit-total" data-testid="visit-total">
+          Yhteensä {hours > 0 ? formatHoursWords(hours) : "0 h"}
+        </p>
         <p className={cx("hours-effect", nextRemaining < 0 && "is-over")}>
           {nextRemaining < 0
             ? `Sopimus ylittyy ${formatHoursShort(Math.abs(nextRemaining))}.`

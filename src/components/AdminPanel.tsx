@@ -1,15 +1,23 @@
 import { useState } from "react";
-import { addEmployee, changeAccess, personalLink, renewAdminLink, type AdminEmployee } from "../data/api";
+import { addEmployee, changeAccess, personalLink, renewAdminLink, renewDriverLink, type AdminEmployee } from "../data/api";
 
 type AdminPanelProps = {
   employees: AdminEmployee[];
   issuedAdminToken: string | null;
   adminLinkReady: boolean;
+  driverLinkReady: boolean;
   onChange: (employees: AdminEmployee[]) => void;
   onClose: () => void;
 };
 
-export function AdminPanel({ employees, issuedAdminToken, adminLinkReady, onChange, onClose }: AdminPanelProps) {
+export function AdminPanel({
+  employees,
+  issuedAdminToken,
+  adminLinkReady,
+  driverLinkReady,
+  onChange,
+  onClose,
+}: AdminPanelProps) {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -18,6 +26,9 @@ export function AdminPanel({ employees, issuedAdminToken, adminLinkReady, onChan
   const [adminToken, setAdminToken] = useState<string | null>(issuedAdminToken);
   const [adminReady, setAdminReady] = useState(adminLinkReady || Boolean(issuedAdminToken));
   const [showAdminLink, setShowAdminLink] = useState(Boolean(issuedAdminToken));
+  const [driverToken, setDriverToken] = useState<string | null>(null);
+  const [driverReady, setDriverReady] = useState(driverLinkReady);
+  const [showDriverLink, setShowDriverLink] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function run(task: () => Promise<void>, ok: string) {
@@ -113,6 +124,57 @@ export function AdminPanel({ employees, issuedAdminToken, adminLinkReady, onChan
           {showAdminLink && adminToken ? (
             <p className="admin-link" data-testid="admin-link">
               {personalLink(adminToken)}
+            </p>
+          ) : null}
+        </div>
+        <div className="admin-card" data-testid="admin-driver-link">
+          <div>
+            <strong>Kuoriketoimittaja</strong>
+            <span>
+              {driverReady
+                ? "Kuljettajan näkymä aukeaa henkilökohtaisella linkillä."
+                : "Kuljettajan linkkiä ei ole vielä luotu."}
+            </span>
+          </div>
+          <div className="admin-actions">
+            {driverToken ? (
+              <>
+                <button type="button" className="text-btn" onClick={() => setShowDriverLink((current) => !current)}>
+                  {showDriverLink ? "Piilota linkki" : "Näytä linkki"}
+                </button>
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(personalLink(driverToken)).then(
+                      () => setNotice("Kuljettajan linkki kopioitu."),
+                      () => setError("Linkin kopiointi epäonnistui."),
+                    );
+                  }}
+                >
+                  Kopioi linkki
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              className="text-btn"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const token = await renewDriverLink();
+                  setDriverToken(token);
+                  setDriverReady(true);
+                  setShowDriverLink(true);
+                }, "Kuljettajan linkki uusittu. Vanha linkki ei enää toimi.")
+              }
+            >
+              {driverReady ? "Uusi kuljettajan linkki" : "Luo kuljettajan linkki"}
+            </button>
+          </div>
+          {showDriverLink && driverToken ? (
+            <p className="admin-link" data-testid="driver-link">
+              {personalLink(driverToken)}
             </p>
           ) : null}
         </div>

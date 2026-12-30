@@ -15,6 +15,10 @@ export function PATCH(request: Request) {
   return handleApi(request);
 }
 
+export function PUT(request: Request) {
+  return handleApi(request);
+}
+
 export function DELETE(request: Request) {
   return handleApi(request);
 }

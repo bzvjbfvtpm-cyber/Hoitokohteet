@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { AdminPanel } from "./components/AdminPanel";
+import { DriverApp } from "./components/DriverApp";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Header } from "./components/Header";
 import { Legend } from "./components/Legend";
@@ -20,6 +21,8 @@ import {
   loadState,
   patchEntry,
   patchSite,
+  removeUnloadPhoto,
+  saveUnloadPhoto,
   removeEntry,
   removeSite,
   resetSites,
@@ -28,7 +31,7 @@ import {
   type Session,
   type SessionWorker,
 } from "./data/api";
-import { addDays, createId, isoDate, round1 } from "./domain/format";
+import { createId, round1 } from "./domain/format";
 import { remainingHours, usedHours } from "./domain/metrics";
 import { currentWorkerToken } from "./domain/routing";
 import type { AppState, Site, TimeEntry } from "./domain/types";
@@ -103,6 +106,10 @@ export function App() {
         const nextSession = await loadSession();
         if (cancelled) return;
         setSession(nextSession);
+        if (nextSession.role === "driver") {
+          if (!cancelled) setState({ version: 4, sites: [], entries: [], preferredWorkerId: null });
+          return;
+        }
         let nextState = await loadState();
         if (nextSession.role === "admin" && nextState.entries.length === 0) {
           const imported = await importLocalHistory();
@@ -119,7 +126,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || session.role === "driver") return;
     const timer = window.setInterval(() => {
       void loadState()
         .then((next) => setState(next))
@@ -175,6 +182,10 @@ export function App() {
     );
   }
 
+  if (session?.role === "driver") {
+    return <DriverApp />;
+  }
+
   if (!state || !session) {
     return (
       <div className="boot">
@@ -224,7 +235,7 @@ export function App() {
       remainingHours: "40",
       usedHours: 0,
       mulchBags: "0",
-      mulchDueDate: addDays(isoDate(new Date()), 30),
+      mulchDueDate: "",
       mulchDelivered: false,
       mulchNotes: "",
     });
@@ -248,7 +259,11 @@ export function App() {
       mulchBags: Number.isFinite(bags) ? Math.max(0, Math.round(bags)) : 0,
       mulchDueDate: draft.mulchDueDate,
       mulchDelivered: draft.mulchDelivered,
+      mulchDeliveredBags: existing?.mulchDeliveredBags ?? null,
+      mulchDeliveredDate: existing?.mulchDeliveredDate ?? "",
       mulchNotes: draft.mulchNotes.trim(),
+      unloadPhoto: existing?.unloadPhoto ?? false,
+      unloadCircle: existing?.unloadCircle ?? null,
       orderNumber: existing?.orderNumber ?? "",
       billedHours2026: existing?.billedHours2026 ?? null,
       loggedHours2026: existing?.loggedHours2026 ?? null,
@@ -322,7 +337,7 @@ export function App() {
     setSession((current) =>
       current?.role === "admin"
         ? { ...current, employees }
-        : { role: "admin", employees, adminLinkReady: true, issuedAdminToken: null },
+        : { role: "admin", employees, adminLinkReady: true, issuedAdminToken: null, driverLinkReady: false },
     );
   }
 
@@ -424,8 +439,21 @@ export function App() {
             onResetColor={() => {
               void patchSite({ id: activeSite.id, manualColor: null }).then(setState);
             }}
-            onToggleMulch={(delivered) => {
-              void patchSite({ id: activeSite.id, mulchDelivered: delivered }).then(setState);
+            onMulchBags={(bags) => {
+              void patchSite({ id: activeSite.id, mulchBags: bags }).then(setState);
+            }}
+            onMulchDueDate={(date) => {
+              void patchSite({ id: activeSite.id, mulchDueDate: date }).then(setState);
+            }}
+            onSavePhoto={(imageBase64, circle) => {
+              void saveUnloadPhoto(activeSite.id, imageBase64, circle).then(setState).catch((error: unknown) => {
+                setActionError(error instanceof Error ? error.message : "Kuvan tallennus epäonnistui.");
+              });
+            }}
+            onRemovePhoto={() => {
+              void removeUnloadPhoto(activeSite.id).then(setState).catch((error: unknown) => {
+                setActionError(error instanceof Error ? error.message : "Kuvan poisto epäonnistui.");
+              });
             }}
             onEdit={() => setDraft(draftFromSite(activeSite, state.entries))}
           />
@@ -469,6 +497,7 @@ export function App() {
           employees={session.employees}
           issuedAdminToken={session.issuedAdminToken}
           adminLinkReady={session.adminLinkReady}
+          driverLinkReady={session.driverLinkReady}
           onChange={setEmployees}
           onClose={() => setPanel({ kind: "closed" })}
         />
